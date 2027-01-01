@@ -1,0 +1,74 @@
+namespace promptgate.phones
+
+/// Only the digits from the text.
+pub fn digits_only(text: str) -> str {
+    let out = ""
+    for i in 0..text.len() {
+        if std.text.is_ascii_digit(text.byte(i)) { out.push_byte(text.byte(i)) }
+    }
+    out
+}
+
+/// True for an Indian number, or an international one written with a +.
+pub fn is_phone(text: str) -> bool {
+    let d = digits_only(text)
+    if d.starts_with("91") && d.len() == 12 { return d.byte(2) >= '6' }
+    if text.starts_with("+") { return !d.starts_with("91") && d.len() >= 8 && d.len() <= 15 }
+    if d.starts_with("0") { return d.len() == 11 }
+    d.len() == 10 && d.byte(0) >= '6'
+}
+
+/// The end of the longest number from `start` that `accept` agrees with.
+/// Allows a leading + and single spaces or dashes between groups.
+pub fn number_end(text: str, start: u64, accept: str -> bool) -> Option<u64> {
+    let best: Option<u64> = .None
+    let i = start
+    if text.byte(start) == '+' { i += 1 }
+    while i < text.len() && i - start < 40 {
+        let b = text.byte(i)
+        if std.text.is_ascii_digit(b) {
+            i += 1
+            let group_over = i == text.len() || !std.text.is_ascii_digit(text.byte(i))
+            if group_over && accept(text[start..i].clone()) { best = .Some(i) }
+        } else if (b == ' ' || b == '-') && i > start && std.text.is_ascii_digit(text.byte(i - 1)) {
+            i += 1
+        } else {
+            break
+        }
+    }
+    best
+}
+
+/// The first phone number in the text, if there is one.
+pub fn find_phone(text: str) -> Option<promptgate.cards.Span> {
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let starts_here = (b == '+' || std.text.is_ascii_digit(b))
+            && (i == 0 || !std.text.is_ascii_digit(text.byte(i - 1)))
+        if starts_here {
+            let found = number_end(text, i) { part => is_phone(part) }
+            if found is .Some(end) { return .Some(promptgate.cards.Span { start: i, end: end }) }
+        }
+    }
+    .None
+}
+
+test "accepts common phone formats" {
+    assert is_phone("98765 43210")
+    assert is_phone("+91 98765-43210")
+    assert is_phone("09876543210")
+    assert is_phone("+44 20 7946 0958")
+}
+
+test "rejects numbers that are not phones" {
+    assert !is_phone("12345 67890")
+    assert !is_phone("2026")
+}
+
+test "finds a phone with a country code" {
+    assert find_phone("Call +91 98765 43210 now") == .Some(promptgate.cards.Span { start: 5, end: 20 })
+}
+
+test "finds a phone after another number" {
+    assert find_phone("2 people: 98765 43210") == .Some(promptgate.cards.Span { start: 10, end: 21 })
+}
