@@ -1,0 +1,40 @@
+namespace promptgate.pan
+
+/// True if a PAN begins at `start`: 5 letters, 4 digits, 1 letter, in any case.
+pub fn is_pan_at(text: str, start: u64) -> bool {
+    if start + 10 > text.len() { return false }
+    for k in 0u64..10 {
+        let b = text.byte(start + k)
+        let ok = if k >= 5 && k < 9 { std.text.is_ascii_digit(b) } else { std.text.is_ascii_alpha(b) }
+        if !ok { return false }
+    }
+    true
+}
+
+/// The first PAN in the text that is not part of a longer word.
+pub fn find_pan(text: str) -> Option<promptgate.cards.Span> {
+    for i in 0..text.len() {
+        let end = i + 10
+        if is_pan_at(text, i) {
+            let clear_before = i == 0 || !std.text.is_ascii_alnum(text.byte(i - 1))
+            let clear_after = end == text.len() || !std.text.is_ascii_alnum(text.byte(end))
+            if clear_before && clear_after {
+                return .Some(promptgate.cards.Span { start: i, end: end })
+            }
+        }
+    }
+    .None
+}
+
+test "finds a PAN" {
+    assert find_pan("My PAN is ABCPE1234F.") == .Some(promptgate.cards.Span { start: 10, end: 20 })
+}
+
+test "finds a lowercase PAN" {
+    assert find_pan("pan abcpe1234f") == .Some(promptgate.cards.Span { start: 4, end: 14 })
+}
+
+test "ignores codes that only look like a PAN" {
+    assert find_pan("Code ABCDE12345F").is_none()
+    assert find_pan("Code XABCPE1234F").is_none()
+}
