@@ -1,28 +1,78 @@
 namespace promptgate.mask
 
+/// The kinds of private data we look for.
+@derive(Copy, Eq, Show)
+pub enum Kind { Card, Email }
+
+/// The word used in the placeholder.
+pub fn kind_name(kind: Kind) -> str {
+    match kind {
+        .Card => "CARD",
+        .Email => "EMAIL",
+    }
+}
+
+/// Something private, and where it sits in the text.
+@derive(Copy, Eq, Show)
+pub struct Found { kind: Kind, span: promptgate.cards.Span }
+
 /// One real value and the placeholder that stands in for it.
-pub struct Secret { label: str, value: str }
+pub struct Secret { kind: Kind, label: str, value: str }
 
 /// Text that is safe to send, plus the real values. Never log or store `secrets`.
 pub struct Masked { text: str, secrets: Vec<Secret> }
 
-/// Replaces every card number in the text with a placeholder.
+/// Keeps whichever starts first. On a tie, keeps `best`.
+pub fn earlier(best: Option<Found>, kind: Kind, span: Option<promptgate.cards.Span>) -> Option<Found> {
+    let .Some(s) = span else { return best }
+    if best is .Some(b) && b.span.start <= s.start { return best }
+    .Some(Found { kind: kind, span: s })
+}
+
+/// The first private thing of any kind.
+pub fn find_next(text: str) -> Option<Found> {
+    let best: Option<Found> = .None
+    best = earlier(best, .Card, promptgate.cards.find_card(text))
+    best = earlier(best, .Email, promptgate.emails.find_email(text))
+    best
+}
+
+/// How many secrets of this kind we already have.
+pub fn count_kind(secrets: Vec<Secret>, kind: Kind) -> u64 {
+    let count: u64 = 0
+    for secret in secrets {
+        if secret.kind == kind { count += 1 }
+    }
+    count
+}
+
+/// Replaces everything private in the text with placeholders.
 pub fn mask(text: str) -> Masked {
     let out = ""
     let secrets: Vec<Secret> = []
     let pos: u64 = 0
     while true {
-        let .Some(card) = promptgate.cards.find_card(text[pos..text.len()]) else { break }
-        let start = pos + card.start
-        let end = pos + card.end
-        let label = "[CARD_${secrets.len() + 1}]"
+        let .Some(found) = find_next(text[pos..text.len()]) else { break }
+        let start = pos + found.span.start
+        let end = pos + found.span.end
+        let number = count_kind(secrets, found.kind) + 1
+        let label = "[${kind_name(found.kind)}_${number}]"
         out.push(text[pos..start])
         out.push(label)
-        secrets.push(Secret { label: label, value: text[start..end].clone() })
+        secrets.push(Secret { kind: found.kind, label: label, value: text[start..end].clone() })
         pos = end
     }
     out.push(text[pos..text.len()])
     Masked { text: out, secrets: secrets }
+}
+
+/// Puts the real values back into the AI's reply. Uses up the secrets.
+pub fn restore(reply: str, move secrets: Vec<Secret>) -> str {
+    let out = reply.clone()
+    for secret in secrets {
+        out = out.replace(secret.label, secret.value)
+    }
+    out
 }
 
 test "masks one card" {
@@ -37,19 +87,15 @@ test "masks two cards" {
     assert m.secrets.len() == 2
 }
 
+test "masks a card and two emails" {
+    let m = mask("From a@example.com: bill 4111 1111 1111 1111 to b@example.com")
+    assert m.text == "From [EMAIL_1]: bill [CARD_1] to [EMAIL_2]"
+}
+
 test "leaves safe text alone" {
     let m = mask("How do I boil an egg?")
     assert m.text == "How do I boil an egg?"
     assert m.secrets.len() == 0
-}
-
-/// Puts the real values back into the AI's reply. Uses up the secrets.
-pub fn restore(reply: str, move secrets: Vec<Secret>) -> str {
-    let out = reply.clone()
-    for secret in secrets {
-        out = out.replace(secret.label, secret.value)
-    }
-    out
 }
 
 test "restores cards in any order" {

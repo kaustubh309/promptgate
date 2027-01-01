@@ -1,0 +1,36 @@
+namespace promptgate.emails
+
+/// True for characters that can be part of an email address, including non-English letters.
+pub fn is_email_byte(b: u8) -> bool {
+    std.text.is_ascii_alnum(b) || b >= 128 || b == '.' || b == '_' || b == '%' || b == '+' || b == '-'
+}
+
+/// The first email address in the text, if there is one.
+pub fn find_email(text: str) -> Option<promptgate.cards.Span> {
+    for at in 0..text.len() {
+        if text.byte(at) == '@' {
+            let start = at
+            while start > 0 && is_email_byte(text.byte(start - 1)) { start -= 1 }
+            let end = at + 1
+            while end < text.len() && is_email_byte(text.byte(end)) { end += 1 }
+            while end > at + 1 && (text.byte(end - 1) == '.' || text.byte(end - 1) == '-') { end -= 1 }
+            if start < at && text[at..end].contains(".") {
+                return .Some(promptgate.cards.Span { start: start, end: end })
+            }
+        }
+    }
+    .None
+}
+
+test "finds an email and drops the full stop" {
+    assert find_email("Mail meena@example.com.") == .Some(promptgate.cards.Span { start: 5, end: 22 })
+}
+
+test "finds a longer email" {
+    let text = "Send to ravi.test+work@mail.example.co.in today"
+    assert find_email(text) == .Some(promptgate.cards.Span { start: 8, end: 41 })
+}
+
+test "ignores an @ that is not an email" {
+    assert find_email("Ask @ravi to buy 5 @ 10 rupees").is_none()
+}
