@@ -1,0 +1,58 @@
+namespace promptgate.aadhaar
+
+/// Verhoeff shuffle: digit 0 becomes 1, 1 becomes 5, 2 becomes 7, and so on.
+priv const SHUFFLE: str = "1576283094"
+
+/// Shuffles a digit a number of times.
+pub fn shuffle(digit: u64, times: u64) -> u64 {
+    let d = digit
+    for _ in 0..times { d = (SHUFFLE.byte(d) - '0').to_u64() }
+    d
+}
+
+/// Verhoeff's special "addition". Unlike normal addition, order matters.
+pub fn combine(a: u64, b: u64) -> u64 {
+    if a < 5 && b < 5 { return (a + b) % 5 }
+    if a < 5 { return 5 + (a + b) % 5 }
+    if b < 5 { return 5 + (a + 5 - b) % 5 }
+    (a + 5 - b) % 5
+}
+
+/// True for 12 digits that start with 2 to 9 and pass the Verhoeff check.
+pub fn is_aadhaar(text: str) -> bool {
+    let d = promptgate.phones.digits_only(text)
+    if d.len() != 12 || d.byte(0) < '2' { return false }
+    let check: u64 = 0
+    for i in 0u64..12 {
+        let digit = (d.byte(11 - i) - '0').to_u64()
+        check = combine(check, shuffle(digit, i % 8))
+    }
+    check == 0
+}
+
+/// The first Aadhaar number in the text, if there is one.
+pub fn find_aadhaar(text: str) -> Option<promptgate.cards.Span> {
+    for i in 0..text.len() {
+        let starts_here = std.text.is_ascii_digit(text.byte(i))
+            && (i == 0 || !std.text.is_ascii_digit(text.byte(i - 1)))
+        if starts_here {
+            let found = promptgate.phones.number_end(text, i) { part => is_aadhaar(part) }
+            if found is .Some(end) { return .Some(promptgate.cards.Span { start: i, end: end }) }
+        }
+    }
+    .None
+}
+
+// 9999 4105 7058 is a test number published by UIDAI, not a real person's.
+test "accepts the official test number" {
+    assert is_aadhaar("9999 4105 7058")
+}
+
+test "rejects a wrong digit and swapped digits" {
+    assert !is_aadhaar("9999 4105 7059")
+    assert !is_aadhaar("9999 4015 7058")
+}
+
+test "finds an Aadhaar number" {
+    assert find_aadhaar("Aadhaar 9999 4105 7058 please") == .Some(promptgate.cards.Span { start: 8, end: 22 })
+}

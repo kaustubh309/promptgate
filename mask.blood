@@ -2,7 +2,7 @@ namespace promptgate.mask
 
 /// The kinds of private data we look for.
 @derive(Copy, Eq, Show)
-pub enum Kind { Card, Email, Phone, Pan }
+pub enum Kind { Card, Email, Phone, Pan, Aadhaar }
 
 /// The word used in the placeholder.
 pub fn kind_name(kind: Kind) -> str {
@@ -11,6 +11,7 @@ pub fn kind_name(kind: Kind) -> str {
         .Email => "EMAIL",
         .Phone => "PHONE",
         .Pan => "PAN",
+        .Aadhaar => "AADHAAR",
     }
 }
 
@@ -38,6 +39,7 @@ pub fn find_next(text: str) -> Option<Found> {
     best = earlier(best, .Email, promptgate.emails.find_email(text))
     best = earlier(best, .Phone, promptgate.phones.find_phone(text))
     best = earlier(best, .Pan, promptgate.pan.find_pan(text))
+    best = earlier(best, .Aadhaar, promptgate.aadhaar.find_aadhaar(text))
     best
 }
 
@@ -122,4 +124,9 @@ test "masks a phone, an email and a card" {
 test "masks a PAN beside a phone" {
     let m = mask("PAN ABCPE1234F, phone 98765 43210")
     assert m.text == "PAN [PAN_1], phone [PHONE_1]"
+}
+
+test "masks an Aadhaar number beside a PAN" {
+    let m = mask("Aadhaar 9999 4105 7058, PAN ABCPE1234F")
+    assert m.text == "Aadhaar [AADHAAR_1], PAN [PAN_1]"
 }
