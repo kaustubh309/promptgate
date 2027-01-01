@@ -1,0 +1,85 @@
+namespace promptgate.names
+
+/// Common Indian first and last names. Short on purpose: easy to read and extend.
+priv const NAMES: str = " aarav aarti aditi aditya ajay akash amit amita anand anil anita anjali ankit arjun arun asha ashok bhavna chetan deepa deepak devi divya farhan fatima gaurav geeta gopal gupta harish imran iyer jain jyoti kapoor karan kavita khan khanna kiran kumar lakshmi mahesh manish manoj meena mehta menon mishra mohan mukesh nair neha nikhil nitin patel pooja pradeep prakash priya rahul rajesh ramesh rao ravi reddy rekha rohan rohit sachin sandeep sanjay shah sharma shweta singh sneha sunil sunita suresh swati tanvi varun verma vijay vikram vivek yadav "
+priv const TITLES: str = " mr mrs ms dr shri smt "
+priv const NOT_NAMES: str = " not a an the my your his her our this that what for unknown "
+
+priv fn is_word_byte(b: u8) -> bool { std.text.is_ascii_alpha(b) || b >= 128 }
+
+priv fn word_end(text: str, start: u64) -> u64 {
+    let end = start
+    while end < text.len() && is_word_byte(text.byte(end)) { end += 1 }
+    end
+}
+
+priv fn is_listed(word: str) -> bool {
+    let lower = std.text.ascii_lower_str(word)
+    NAMES.contains(" $lower ")
+}
+
+/// True for words like Menon, but not PAN or menon.
+priv fn is_title_case(text: str, start: u64, end: u64) -> bool {
+    end - start >= 2 && std.text.is_ascii_upper(text.byte(start)) && !std.text.is_ascii_upper(text.byte(start + 1))
+}
+
+/// Extends a name over up to two more words, to include the surname.
+priv fn name_end(text: str, first_end: u64) -> u64 {
+    let end = first_end
+    for _ in 0..2 {
+        let next = end + 1
+        if next >= text.len() || text.byte(end) != ' ' { break }
+        let next_end = word_end(text, next)
+        if !is_title_case(text, next, next_end) && !is_listed(text[next..next_end]) { break }
+        end = next_end
+    }
+    end
+}
+
+/// The first likely name: a listed name, or a word after a clue such as "my name is" or "Dr".
+pub fn find_name(text: str) -> Option<promptgate.cards.Span> {
+    let before = ""
+    let prev = ""
+    let i: u64 = 0
+    while i < text.len() {
+        if is_word_byte(text.byte(i)) {
+            let end = word_end(text, i)
+            let word = std.text.ascii_lower_str(text[i..end].clone())
+            let strong = before == "name" && prev == "is"
+            let weak = TITLES.contains(" $prev ") || prev == "name" || (before == "i" && prev == "am")
+            let clue = (strong || (weak && is_title_case(text, i, end))) && !NOT_NAMES.contains(" $word ")
+            if clue || is_listed(word) {
+                return .Some(promptgate.cards.Span { start: i, end: name_end(text, end) })
+            }
+            before = prev.clone()
+            prev = word.clone()
+            i = end
+        } else {
+            i += 1
+        }
+    }
+    .None
+}
+
+test "finds a listed name with its surname" {
+    assert find_name("Call Asha Menon on Monday") == .Some(promptgate.cards.Span { start: 5, end: 15 })
+}
+
+test "finds a lowercase name" {
+    assert find_name("call ravi kumar now") == .Some(promptgate.cards.Span { start: 5, end: 15 })
+}
+
+test "finds an unlisted name after a clue" {
+    assert find_name("My name is Zubin Wadia.") == .Some(promptgate.cards.Span { start: 11, end: 22 })
+    assert find_name("Ask Dr. Lindqvist today") == .Some(promptgate.cards.Span { start: 8, end: 17 })
+}
+
+test "ignores ordinary sentences" {
+    assert find_name("My name is not important").is_none()
+    assert find_name("Ignore the Monday report").is_none()
+    assert find_name("I am happy today").is_none()
+}
+
+test "known gap: an unlisted name with no clue is missed" {
+    assert find_name("Tell Zubin to come").is_none()
+}
