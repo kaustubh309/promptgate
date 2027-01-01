@@ -1,0 +1,65 @@
+namespace promptgate.mask
+
+/// One real value and the placeholder that stands in for it.
+pub struct Secret { label: str, value: str }
+
+/// Text that is safe to send, plus the real values. Never log or store `secrets`.
+pub struct Masked { text: str, secrets: Vec<Secret> }
+
+/// Replaces every card number in the text with a placeholder.
+pub fn mask(text: str) -> Masked {
+    let out = ""
+    let secrets: Vec<Secret> = []
+    let pos: u64 = 0
+    while true {
+        let .Some(card) = promptgate.cards.find_card(text[pos..text.len()]) else { break }
+        let start = pos + card.start
+        let end = pos + card.end
+        let label = "[CARD_${secrets.len() + 1}]"
+        out.push(text[pos..start])
+        out.push(label)
+        secrets.push(Secret { label: label, value: text[start..end].clone() })
+        pos = end
+    }
+    out.push(text[pos..text.len()])
+    Masked { text: out, secrets: secrets }
+}
+
+test "masks one card" {
+    let m = mask("Pay 4111 1111 1111 1111 now")
+    assert m.text == "Pay [CARD_1] now"
+    assert m.secrets[0].value == "4111 1111 1111 1111"
+}
+
+test "masks two cards" {
+    let m = mask("Move from 4111-1111-1111-1111 to 5555555555554444.")
+    assert m.text == "Move from [CARD_1] to [CARD_2]."
+    assert m.secrets.len() == 2
+}
+
+test "leaves safe text alone" {
+    let m = mask("How do I boil an egg?")
+    assert m.text == "How do I boil an egg?"
+    assert m.secrets.len() == 0
+}
+
+/// Puts the real values back into the AI's reply. Uses up the secrets.
+pub fn restore(reply: str, move secrets: Vec<Secret>) -> str {
+    let out = reply.clone()
+    for secret in secrets {
+        out = out.replace(secret.label, secret.value)
+    }
+    out
+}
+
+test "restores cards in any order" {
+    let m = mask("Move from 4111 1111 1111 1111 to 5555 5555 5555 4444")
+    let reply = restore("To: [CARD_2], from: [CARD_1]", move m.secrets)
+    assert reply == "To: 5555 5555 5555 4444, from: 4111 1111 1111 1111"
+}
+
+test "leaves an unknown placeholder alone" {
+    let m = mask("Pay 4111 1111 1111 1111")
+    let reply = restore("I saw [CARD_9]", move m.secrets)
+    assert reply == "I saw [CARD_9]"
+}
