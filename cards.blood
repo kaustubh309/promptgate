@@ -1,0 +1,104 @@
+namespace promptgate.cards
+
+/// How many digits are in the text.
+pub fn count_digits(text: str) -> u64 {
+    let count: u64 = 0
+    for i in 0..text.len() {
+        if std.text.is_ascii_digit(text.byte(i)) { count += 1 }
+    }
+    count
+}
+
+/// Doubles a digit the Luhn way: 7 becomes 14, then 5.
+pub fn luhn_double(digit: u64) -> u64 {
+    let doubled = digit * 2
+    if doubled > 9 { doubled - 9 } else { doubled }
+}
+
+/// True for 13 to 19 digits that pass the Luhn check.
+pub fn is_card(text: str) -> bool {
+    let n = count_digits(text)
+    let seen: u64 = 0
+    let total: u64 = 0
+    for i in 0..text.len() {
+        if std.text.is_ascii_digit(text.byte(i)) {
+            let digit = (text.byte(i) - '0').to_u64()
+            if (n - seen) % 2 == 0 {
+                total += luhn_double(digit)
+            } else {
+                total += digit
+            }
+            seen += 1
+        }
+    }
+    n >= 13 && n <= 19 && total % 10 == 0
+}
+
+test "counts only the digits" {
+    assert count_digits("4111-22") == 6
+}
+
+test "doubles a digit the Luhn way" {
+    assert luhn_double(3) == 6
+    assert luhn_double(7) == 5
+}
+
+test "accepts a valid test card" {
+    assert is_card("4111 1111 1111 1111")
+    assert is_card("5555-5555-5555-4444")
+}
+
+test "rejects a wrong last digit" {
+    assert !is_card("4111 1111 1111 1112")
+}
+
+test "rejects a short number" {
+    assert !is_card("1234")
+}
+
+/// Where something sits in the text. `end` is not included.
+@derive(Copy, Eq, Show)
+pub struct Span { start: u64, end: u64 }
+
+/// The end of the longest card that begins at `start`, if there is one.
+pub fn card_end(text: str, start: u64) -> Option<u64> {
+    let best: Option<u64> = .None
+    let i = start
+    while i < text.len() && i - start < 40 {
+        let b = text.byte(i)
+        if std.text.is_ascii_digit(b) {
+            i += 1
+            let group_over = i == text.len() || !std.text.is_ascii_digit(text.byte(i))
+            if group_over && is_card(text[start..i]) { best = .Some(i) }
+        } else if (b == ' ' || b == '-') && i > start && std.text.is_ascii_digit(text.byte(i - 1)) {
+            i += 1
+        } else {
+            break
+        }
+    }
+    best
+}
+
+/// The first card in the text, if there is one.
+pub fn find_card(text: str) -> Option<Span> {
+    for i in 0..text.len() {
+        let starts_here = std.text.is_ascii_digit(text.byte(i))
+            && (i == 0 || !std.text.is_ascii_digit(text.byte(i - 1)))
+        if starts_here {
+            if card_end(text, i) is .Some(end) { return .Some(Span { start: i, end: end }) }
+        }
+    }
+    .None
+}
+
+test "finds a card in a sentence" {
+    assert find_card("Pay 4111 1111 1111 1111 now") == .Some(Span { start: 4, end: 23 })
+}
+
+test "finds a card after another number" {
+    assert find_card("Order 12 4111 1111 1111 1111") == .Some(Span { start: 9, end: 28 })
+}
+
+test "ignores a long order number" {
+    assert find_card("Order 1234 5678 9012 3456").is_none()
+}
