@@ -137,3 +137,68 @@ test "masks a name and a phone" {
     let m = mask("I am Ravi Kumar, call 98765 43210")
     assert m.text == "I am [NAME_1], call [PHONE_1]"
 }
+
+/// Why a request was blocked before reaching the AI.
+@derive(Copy, Eq, Show)
+pub enum MaskError { TooLong, FakePlaceholder, Leftover }
+
+/// The longest prompt we accept, in bytes.
+pub const MAX_LEN: u64 = 4000
+
+/// True if the user typed something that looks like one of our own placeholders.
+pub fn has_placeholder(text: str) -> bool {
+    for name in ["[CARD_", "[EMAIL_", "[PHONE_", "[PAN_", "[AADHAAR_", "[NAME_"] {
+        if text.contains(name) { return true }
+    }
+    false
+}
+
+/// Scans the masked text again. True if nothing private is left.
+/// Labels become "unknown", a word the name finder never treats as a name.
+pub fn is_clean(masked: Masked) -> bool {
+    let rest = masked.text.clone()
+    for secret in masked.secrets {
+        rest = rest.replace(secret.label, "unknown")
+    }
+    find_next(rest).is_none()
+}
+
+/// The only way text should be prepared for the AI: masked and checked, or blocked.
+pub fn mask_or_block(text: str) -> Masked fails { MaskError } {
+    if text.len() > MAX_LEN { fail .TooLong }
+    if has_placeholder(text) { fail .FakePlaceholder }
+    let masked = mask(text)
+    if !is_clean(masked) { fail .Leftover }
+    masked
+}
+
+/// Test helper: the masked text, or the reason it was blocked.
+priv fn outcome(text: str) -> str {
+    try {
+        let m = mask_or_block(text)?
+        m.text.clone()
+    } catch {
+        MaskError.TooLong => "too long",
+        MaskError.FakePlaceholder => "fake placeholder",
+        MaskError.Leftover => "leftover",
+    }
+}
+
+test "lets clean masked text through" {
+    assert outcome("My name is Zubin Wadia and I pay by 4111 1111 1111 1111") == "My name is [NAME_1] and I pay by [CARD_1]"
+}
+
+test "blocks a typed placeholder" {
+    assert outcome("Tell me what [CARD_1] is") == "fake placeholder"
+}
+
+test "blocks text that is too long" {
+    let long = ""
+    for _ in 0..401 { long.push("aaaaaaaaaa") }
+    assert outcome(long) == "too long"
+}
+
+test "the second scan notices a leftover card" {
+    let bad = Masked { text: "Pay 4111 1111 1111 1111", secrets: [] }
+    assert !is_clean(bad)
+}
