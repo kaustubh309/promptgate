@@ -1,25 +1,39 @@
 namespace promptgate.pan
 
-/// True if a PAN begins at `start`: 5 letters, 4 digits, 1 letter, in any case.
-pub fn is_pan_at(text: str, start: u64) -> bool {
-    if start + 10 > text.len() { return false }
-    for k in 0u64..10 {
-        let b = text.byte(start + k)
+/// Where a PAN that begins at `start` ends: 5 letters, 4 digits, 1 letter.
+/// With gaps between the parts, the letters must be capitals, so "March 2026 a" is not a PAN.
+pub fn pan_end(text: str, start: u64) -> Option<u64> {
+    let i = start
+    let k: u64 = 0
+    let has_gap = false
+    let has_small = false
+    while k < 10 {
+        if k == 5 || k == 9 {
+            while i < text.len() && i - start < 20 && promptgate.cards.is_gap(text.byte(i)) {
+                has_gap = true
+                i += 1
+            }
+        }
+        if i >= text.len() { return .None }
+        let b = text.byte(i)
         let ok = if k >= 5 && k < 9 { std.text.is_ascii_digit(b) } else { std.text.is_ascii_alpha(b) }
-        if !ok { return false }
+        if !ok { return .None }
+        if std.text.is_ascii_lower(b) { has_small = true }
+        i += 1
+        k += 1
     }
-    true
+    if has_gap && has_small { return .None }
+    .Some(i)
 }
 
 /// The first PAN in the text that is not part of a longer word.
 pub fn find_pan(text: str) -> Option<promptgate.cards.Span> {
     for i in 0..text.len() {
-        let end = i + 10
-        if is_pan_at(text, i) {
-            let clear_before = i == 0 || !std.text.is_ascii_alnum(text.byte(i - 1))
-            let clear_after = end == text.len() || !std.text.is_ascii_alnum(text.byte(end))
-            if clear_before && clear_after {
-                return .Some(promptgate.cards.Span { start: i, end: end })
+        let clear_before = i == 0 || !std.text.is_ascii_alnum(text.byte(i - 1))
+        if clear_before {
+            if pan_end(text, i) is .Some(end) {
+                let clear_after = end == text.len() || !std.text.is_ascii_alnum(text.byte(end))
+                if clear_after { return .Some(promptgate.cards.Span { start: i, end: end }) }
             }
         }
     }
@@ -34,7 +48,15 @@ test "finds a lowercase PAN" {
     assert find_pan("pan abcpe1234f") == .Some(promptgate.cards.Span { start: 4, end: 14 })
 }
 
+test "finds a PAN with spaces" {
+    assert find_pan("PAN ABCPE 1234 F.") == .Some(promptgate.cards.Span { start: 4, end: 16 })
+}
+
 test "ignores codes that only look like a PAN" {
     assert find_pan("Code ABCDE12345F").is_none()
     assert find_pan("Code XABCPE1234F").is_none()
+}
+
+test "ignores a month and year" {
+    assert find_pan("In March 2026 a friend visited").is_none()
 }
