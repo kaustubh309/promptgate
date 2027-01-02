@@ -1,0 +1,87 @@
+/// Talks to the real AI at Groq. Only masked text ever reaches this file.
+namespace promptgate.groq
+
+priv const URL: str = "https://api.groq.com/openai/v1/chat/completions"
+priv const RULES: str = "You are a helpful assistant. Labels such as [CARD_1] or [NAME_1] stand for hidden private data. Copy them exactly and never guess what they hide. Answer briefly in plain text."
+
+@derive(std.Json)
+pub struct Message { role: str, content: str }
+
+/// What we send. There is no `tools` field, so the AI can only write text.
+@derive(std.Json)
+pub struct Ask {
+    model: str
+    reasoning_effort: str
+    max_completion_tokens: u64
+    messages: Vec<Message>
+}
+
+@derive(std.Json)
+pub struct Choice { message: Message }
+
+/// The part of Groq's reply that we use.
+@derive(std.Json)
+pub struct Reply { choices: Vec<Choice> }
+
+pub fn build_ask(masked_prompt: str) -> Ask {
+    Ask {
+        model: "openai/gpt-oss-20b",
+        reasoning_effort: "low",
+        max_completion_tokens: 500,
+        messages: [
+            Message { role: "system", content: RULES.clone() },
+            Message { role: "user", content: masked_prompt.clone() },
+        ],
+    }
+}
+
+/// Any problem becomes a plain `AiDown`, so no details can leak to the user or the logs.
+priv fn fetch(masked_prompt: str, key: std.Redacted<str>) -> str
+    needs { http.Client } fails { promptgate.gate.GateError }
+{
+    try {
+        let signed = http.ClientRequest.post(URL).with_bearer(std.Redacted.expose(key))?
+        let request = signed
+            .with_json(build_ask(masked_prompt))
+            .with_timeout(http.ClientTimeout { total_ms: 20_000 })
+            .with_max_response_bytes(64 * 1024)
+        let reply = http.Client.execute(request)?.filter_status_ok()?.json<Reply>()?
+        if reply.choices.len() == 0 { fail promptgate.gate.GateError.AiDown }
+        reply.choices[0].message.content.clone()
+    } catch {
+        _ => fail promptgate.gate.GateError.AiDown
+    }
+}
+
+/// The real AI. The key is wrapped in `Redacted`, so printing it shows only <REDACTED>.
+pub layer Live(move key: std.Redacted<str>): promptgate.gate.Ai needs { http.Client } {
+    fn ask(masked_prompt: str) -> str fails { promptgate.gate.GateError } { fetch(masked_prompt, key)? }
+}
+
+test "reads the reply and restores the card" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_post("/openai/v1/chat/completions", 200, r#"{"choices":[{"message":{"role":"assistant","content":"Paid with [CARD_1]."}}]}"#)
+        provide { Live(std.Redacted.new("test-key")) } {
+            assert promptgate.gate.answer("Pay 4111 1111 1111 1111")? == "Paid with 4111 1111 1111 1111."
+        }
+    }
+}
+
+test "a server error becomes a plain AiDown" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_post("/openai/v1/chat/completions", 500, "secret server details")
+        provide { Live(std.Redacted.new("test-key")) } {
+            let result = promptgate.gate.answer("How do I boil an egg?") catch {
+                promptgate.gate.GateError.AiDown => "down",
+                _ => "other",
+            }
+            assert result == "down"
+        }
+    }
+}
+
+test "the AI is never given tools" {
+    let sent = std.json.encode(build_ask("hello"))
+    assert !sent.contains("tool")
+    assert sent.contains("max_completion_tokens")
+}
