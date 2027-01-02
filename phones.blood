@@ -30,7 +30,7 @@ pub fn number_end(text: str, start: u64, accept: str -> bool) -> Option<u64> {
             i += 1
             let group_over = i == text.len() || !std.text.is_ascii_digit(text.byte(i))
             if group_over && accept(text[start..i].clone()) { best = .Some(i) }
-        } else if (b == ' ' || b == '-') && i > start && std.text.is_ascii_digit(text.byte(i - 1)) {
+        } else if promptgate.cards.is_gap(b) && i > start {
             i += 1
         } else {
             break

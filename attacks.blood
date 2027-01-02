@@ -1,0 +1,17 @@
+/// Attacks on our own masking. Each one was a real gap before it was fixed.
+namespace promptgate.attacks
+
+test "attack: card with two spaces" {
+    let m = promptgate.mask.mask("Pay 4111  1111  1111  1111")
+    assert m.text == "Pay [CARD_1]"
+}
+
+test "attack: card with dots" {
+    let m = promptgate.mask.mask("Pay 4111.1111.1111.1111")
+    assert m.text == "Pay [CARD_1]"
+}
+
+test "attack: card split over lines" {
+    let m = promptgate.mask.mask("Pay 4111\n1111\n1111\n1111")
+    assert m.text == "Pay [CARD_1]"
+}
