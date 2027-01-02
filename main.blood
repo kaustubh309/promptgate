@@ -1,13 +1,28 @@
+/// Runs one prompt through the whole gate, using the real AI.
 namespace promptgate
 
-pub fn greet() -> str {
-    "hello from promptgate\n"
+priv fn ask_once(move key: std.Redacted<str>) needs { std.sys.Stdio, http.Client } fails { std.sys.IoError } {
+    let bytes = std.sys.Stdio.read_all_bytes(8000)?
+    let prompt = try { bytes.to_str()? } catch { _ => "" }
+    let masked = promptgate.mask.mask(prompt)
+    provide { promptgate.groq.Live(move key) } {
+        let reply = promptgate.gate.answer(prompt) catch {
+            promptgate.gate.GateError.Injection => "Blocked: this looks like an attack.",
+            promptgate.gate.GateError.Masking => "Blocked: this could not be masked safely.",
+            promptgate.gate.GateError.AiDown => "The AI is not available right now.",
+        }
+        std.sys.Stdio.write_out("Masked:  ${masked.text}\nReply:   $reply\n")?
+    }
 }
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out(greet())?
-}
-
-test "greets" {
-    assert greet() == "hello from promptgate\n"
+pub fn main() fails { std.sys.IoError } {
+    provide {
+        std.sys.Host, tls.awslc.Sys, tls.awslc.Live,
+        http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default())
+    } {
+        match std.sys.Env.var("GROQ_API_KEY") {
+            .Some(key) => ask_once(std.Redacted.new(key))?,
+            .None => std.sys.Stdio.eprintln("GROQ_API_KEY is not set"),
+        }
+    }
 }
