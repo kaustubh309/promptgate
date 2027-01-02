@@ -1,0 +1,36 @@
+/// Uses nearby words to catch numbers that fail their checksum, such as mistyped ones.
+namespace promptgate.clues
+
+/// Which clue words the text contains.
+@derive(Copy, Eq, Show)
+pub struct Hints { card: bool, aadhaar: bool }
+
+pub fn find_hints(text: str) -> Hints {
+    let clean = promptgate.injection.normalize(text)
+    Hints {
+        card: clean.contains(" card ") || clean.contains(" cards "),
+        aadhaar: clean.contains(" aadhaar ") || clean.contains(" aadhar ") || clean.contains(" adhaar "),
+    }
+}
+
+/// The first number with `min` to `max` digits, whatever its checksum says.
+pub fn find_digits(text: str, min: u64, max: u64) -> Option<promptgate.cards.Span> {
+    for i in 0..text.len() {
+        let starts_here = std.text.is_ascii_digit(text.byte(i))
+            && (i == 0 || !std.text.is_ascii_digit(text.byte(i - 1)))
+        if starts_here {
+            let found = promptgate.phones.number_end(text, i) { part =>
+                let n = promptgate.cards.count_digits(part)
+                n >= min && n <= max
+            }
+            if found is .Some(end) { return .Some(promptgate.cards.Span { start: i, end: end }) }
+        }
+    }
+    .None
+}
+
+test "spots clue words in any case" {
+    assert find_hints("My CARD, please") == Hints { card: true, aadhaar: false }
+    assert find_hints("aadhar number") == Hints { card: false, aadhaar: true }
+    assert find_hints("Discard the cardboard") == Hints { card: false, aadhaar: false }
+}

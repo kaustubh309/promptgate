@@ -4,7 +4,7 @@ Private data that PromptGate can miss today:
 
 - Names that are not in the list and have no clue, such as "Tell Zubin to come"
 - A lowercase PAN typed with spaces, such as "abcpe 1234 f"
-- Card or Aadhaar numbers with a typing mistake, because the checksum fails
+- Mistyped card or Aadhaar numbers with no clue word, such as "card", in the text
 - Numbers written in words
 
 Safe text that may be masked by mistake:

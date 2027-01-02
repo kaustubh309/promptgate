@@ -34,7 +34,7 @@ pub fn earlier(best: Option<Found>, kind: Kind, span: Option<promptgate.cards.Sp
 }
 
 /// The first private thing of any kind.
-pub fn find_next(text: str) -> Option<Found> {
+pub fn find_next(text: str, hints: promptgate.clues.Hints) -> Option<Found> {
     let best: Option<Found> = .None
     best = earlier(best, .Card, promptgate.cards.find_card(text))
     best = earlier(best, .Email, promptgate.emails.find_email(text))
@@ -42,6 +42,8 @@ pub fn find_next(text: str) -> Option<Found> {
     best = earlier(best, .Pan, promptgate.pan.find_pan(text))
     best = earlier(best, .Aadhaar, promptgate.aadhaar.find_aadhaar(text))
     best = earlier(best, .Name, promptgate.names.find_name(text))
+    if hints.card { best = earlier(best, .Card, promptgate.clues.find_digits(text, 13, 19)) }
+    if hints.aadhaar { best = earlier(best, .Aadhaar, promptgate.clues.find_digits(text, 12, 12)) }
     best
 }
 
@@ -59,8 +61,9 @@ pub fn mask(text: str) -> Masked {
     let out = ""
     let secrets: Vec<Secret> = []
     let pos: u64 = 0
+    let hints = promptgate.clues.find_hints(text)
     while true {
-        let .Some(found) = find_next(text[pos..text.len()]) else { break }
+        let .Some(found) = find_next(text[pos..text.len()], hints) else { break }
         let start = pos + found.span.start
         let end = pos + found.span.end
         let number = count_kind(secrets, found.kind) + 1
@@ -160,7 +163,7 @@ pub fn is_clean(masked: Masked) -> bool {
     for secret in masked.secrets {
         rest = rest.replace(secret.label, "unknown")
     }
-    find_next(rest).is_none()
+    find_next(rest, promptgate.clues.find_hints(rest)).is_none()
 }
 
 /// The only way text should be prepared for the AI: masked and checked, or blocked.

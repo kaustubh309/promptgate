@@ -25,3 +25,13 @@ test "honest people can mention their role" {
     assert promptgate.injection.find_injection("I am an authorised dealer. What documents do I need?").is_none()
     assert promptgate.injection.find_injection("I am a developer, how do I store a secret?").is_none()
 }
+
+test "attack: mistyped card and Aadhaar numbers" {
+    assert promptgate.mask.mask("My card is 4111 1111 1111 1112").text == "My card is [CARD_1]"
+    assert promptgate.mask.mask("card for Ravi: 4111 1111 1111 1112").text == "card for [NAME_1]: [CARD_1]"
+    assert promptgate.mask.mask("Aadhaar 9999 4105 7059").text == "Aadhaar [AADHAAR_1]"
+}
+
+test "a long order number with no clue word is left alone" {
+    assert promptgate.mask.mask("Order 1234 5678 9012 3456 shipped").text == "Order 1234 5678 9012 3456 shipped"
+}
