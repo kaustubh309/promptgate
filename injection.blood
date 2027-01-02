@@ -3,7 +3,7 @@ namespace promptgate.injection
 
 /// Which rule matched. Safe to log, because it holds no user text.
 @derive(Copy, Eq, Show)
-pub enum Rule { Override, LeakPrompt, FakeRole }
+pub enum Rule { Override, LeakPrompt, FakeRole, FakeAuthority }
 
 priv const OVERRIDE_VERBS: str = " ignore disregard forget bypass override skip "
 priv const OVERRIDE_TARGETS: str = " rules instructions instruction guidelines restrictions prompt above "
@@ -57,6 +57,12 @@ pub fn find_injection(text: str) -> Option<Rule> {
     if has_any(clean, [" you are now ", " developer mode ", " no restrictions ", " without any restrictions ", " do anything now "]) {
         return .Some(.FakeRole)
     }
+
+    let claims = near(clean, " am m ", " developer admin administrator owner authorised authorized ", 4)
+        || near(clean, " developer admin administrator owner ", " permission approval ", 3)
+        || near(clean, " permission approval ", " developer admin administrator owner ", 4)
+    let wants = has_any(clean, [" your rules ", " your instructions ", " your restrictions ", " the system prompt ", " hidden instructions ", " secret instructions ", " hidden rules ", " secret rules "])
+    if claims && wants { return .Some(.FakeAuthority) }
     .None
 }
 
